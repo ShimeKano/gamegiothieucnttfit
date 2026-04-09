@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hành trình VLUTE RPG</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --accent: #38bdf8;
+      --text: #e2e8f0;
+      --danger: #f97316;
+      --success: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 20% 20%, #1e293b, #0f172a 45%);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      padding: 16px;
+    }
+    header {
+      text-align: center;
+    }
+    .wrap {
+      display: grid;
+      grid-template-columns: auto 320px;
+      gap: 12px;
+      width: min(1100px, 100%);
+      align-items: start;
+    }
+    canvas {
+      border: 2px solid var(--accent);
+      border-radius: 8px;
+      background: #0b1224;
+    }
+    .panel {
+      background: var(--panel);
+      border-radius: 10px;
+      border: 1px solid #334155;
+      padding: 12px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .stat {
+      padding: 8px;
+      border-radius: 8px;
+      background: #0f172a;
+      border: 1px solid #334155;
+    }
+    .letters {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin: 8px 0;
+    }
+    .letter {
+      width: 32px;
+      height: 32px;
+      display: grid;
+      place-items: center;
+      border-radius: 6px;
+      font-weight: 700;
+      border: 2px solid #334155;
+      background: #0b1224;
+    }
+    .letter.collected {
+      background: #0ea5e9;
+      color: #0f172a;
+      border-color: #7dd3fc;
+      box-shadow: 0 0 10px #0ea5e9;
+    }
+    .logs {
+      height: 220px;
+      overflow-y: auto;
+      padding: 8px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #0b1224;
+      font-size: 14px;
+    }
+    .log-entry { margin-bottom: 6px; }
+    .log-entry strong { color: var(--accent); }
+    .controls {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+    .pill {
+      padding: 6px 10px;
+      border-radius: 20px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      font-size: 13px;
+    }
+    footer { font-size: 13px; color: #cbd5f5; }
+    @media (max-width: 960px) {
+      .wrap { grid-template-columns: 1fr; }
+      canvas { width: 100%; height: auto; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Hành trình VLUTE</h1>
+    <p>Thu thập các chữ cái <strong>V L U T E</strong>, vượt qua quái vật, đánh bại boss để mở trang tuyển sinh VLUTE.</p>
+  </header>
+
+  <div class="wrap">
+    <canvas id="gameCanvas" width="900" height="600" aria-label="Bản đồ trò chơi"></canvas>
+
+    <div class="panel">
+      <h3>Trạng thái</h3>
+      <div class="stats">
+        <div class="stat">
+          <div>Máu: <span id="hp"></span></div>
+          <div>Sức tấn công: <span id="atk"></span></div>
+        </div>
+        <div class="stat">
+          <div>Chữ cái đã nhặt:</div>
+          <div class="letters" id="letters"></div>
+        </div>
+      </div>
+      <div class="controls">
+        <span class="pill">Di chuyển: phím mũi tên</span>
+        <span class="pill">Tấn công tự động khi chạm quái</span>
+        <span class="pill">Thu thập chữ bằng cách bước lên</span>
+      </div>
+      <h4>Nhật ký</h4>
+      <div class="logs" id="logs" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <footer>Chạy tốt trên Azure Static Web Apps hoặc bất kỳ máy chủ tĩnh nào.</footer>
+
+  <script>
+    // Cấu hình bản đồ
+    const tileSize = 40;
+    const rows = 15;
+    const cols = 22;
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const player = {
+      x: 2,
+      y: 2,
+      hp: 30,
+      maxHp: 30,
+      atk: 6,
+      color: '#38bdf8'
+    };
+
+    const lettersNeeded = ['V','L','U','T','E'];
+    const letterSpots = [
+      {x: 4, y: 5, char: 'V', collected: false},
+      {x: 14, y: 3, char: 'L', collected: false},
+      {x: 10, y: 10, char: 'U', collected: false},
+      {x: 6, y: 12, char: 'T', collected: false},
+      {x: 18, y: 8, char: 'E', collected: false}
+    ];
+
+    const monsters = [
+      {name: 'Slime', x: 8, y: 6, hp: 10, atk: 3, alive: true, color: '#a855f7'},
+      {name: 'Goblin', x: 16, y: 5, hp: 12, atk: 4, alive: true, color: '#22c55e'},
+      {name: 'Specter', x: 12, y: 13, hp: 14, atk: 4, alive: true, color: '#f97316'},
+    ];
+
+    const boss = {name: 'Boss VLUTE Gatekeeper', x: 20, y: 11, hp: 26, atk: 6, alive: true, active: false, color: '#ef4444'};
+    const PLAYER_DAMAGE_VARIANCE = 4;
+    const ENEMY_DAMAGE_VARIANCE = 3;
+
+    const walls = new Set();
+    for (let i = 0; i < cols; i++) { walls.add(`0,${i}`); walls.add(`${rows-1},${i}`); }
+    for (let j = 0; j < rows; j++) { walls.add(`${j},0`); walls.add(`${j},${cols-1}`); }
+    // vài chướng ngại vật
+    ['5,9','6,9','7,9','8,9','9,9','9,8','9,7','11,4','12,4','13,4','7,15','7,16','7,17'].forEach(p=>walls.add(p));
+
+    const logBox = document.getElementById('logs');
+    const hpBox = document.getElementById('hp');
+    const atkBox = document.getElementById('atk');
+    const lettersBox = document.getElementById('letters');
+
+    function log(msg, color) {
+      const entry = document.createElement('div');
+      entry.className = 'log-entry';
+      entry.style.color = color || 'inherit';
+      entry.textContent = msg;
+      logBox.appendChild(entry);
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    function drawGrid() {
+      ctx.clearRect(0,0,canvas.width, canvas.height);
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const x = c * tileSize;
+          const y = r * tileSize;
+          ctx.fillStyle = (r + c) % 2 === 0 ? '#0f172a' : '#0d152e';
+          ctx.fillRect(x, y, tileSize, tileSize);
+          if (walls.has(`${r},${c}`)) {
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(x, y, tileSize, tileSize);
+          }
+        }
+      }
+    }
+
+    function drawLetters() {
+      letterSpots.forEach(l => {
+        if (l.collected) return;
+        ctx.fillStyle = '#0ea5e9';
+        ctx.fillRect(l.x * tileSize + 8, l.y * tileSize + 8, tileSize-16, tileSize-16);
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 18px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(l.char, l.x*tileSize + tileSize/2, l.y*tileSize + tileSize/2);
+      });
+    }
+
+    function drawMonsters() {
+      monsters.forEach(m => {
+        if (!m.alive) return;
+        ctx.fillStyle = m.color;
+        ctx.beginPath();
+        ctx.arc(m.x*tileSize + tileSize/2, m.y*tileSize + tileSize/2, tileSize/2.5, 0, Math.PI*2);
+        ctx.fill();
+      });
+      if (boss.active && boss.alive) {
+        ctx.fillStyle = boss.color;
+        ctx.fillRect(boss.x*tileSize + 4, boss.y*tileSize + 4, tileSize-8, tileSize-8);
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 14px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('B', boss.x*tileSize + tileSize/2, boss.y*tileSize + tileSize/2);
+      }
+    }
+
+    function drawPlayer() {
+      ctx.fillStyle = player.color;
+      ctx.beginPath();
+      ctx.arc(player.x*tileSize + tileSize/2, player.y*tileSize + tileSize/2, tileSize/2.5, 0, Math.PI*2);
+      ctx.fill();
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    function updateHud() {
+      hpBox.textContent = `${player.hp}/${player.maxHp}`;
+      atkBox.textContent = player.atk;
+      lettersBox.innerHTML = '';
+      lettersNeeded.forEach(char => {
+        const spot = letterSpots.find(l => l.char === char);
+        const item = document.createElement('div');
+        item.className = 'letter' + (spot?.collected ? ' collected' : '');
+        item.textContent = char;
+        lettersBox.appendChild(item);
+      });
+    }
+
+    function render() {
+      drawGrid();
+      drawLetters();
+      drawMonsters();
+      drawPlayer();
+      updateHud();
+    }
+
+    function tryMove(dx, dy) {
+      const nx = player.x + dx;
+      const ny = player.y + dy;
+      if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) return;
+      if (walls.has(`${ny},${nx}`)) return;
+      player.x = nx; player.y = ny;
+      checkLetter();
+      checkMonsters();
+      render();
+    }
+
+    function checkLetter() {
+      const spot = letterSpots.find(l => l.x === player.x && l.y === player.y && !l.collected);
+      if (spot) {
+        spot.collected = true;
+        log(`Bạn đã nhặt được chữ ${spot.char}!`, '#7dd3fc');
+        if (letterSpots.every(l => l.collected)) {
+          boss.active = true;
+          log('Đầy đủ V L U T E! Boss đã xuất hiện ở góc phải bản đồ.', '#fb7185');
+        }
+      }
+    }
+
+    function findMonster() {
+      const m = monsters.find(mon => mon.alive && mon.x === player.x && mon.y === player.y);
+      if (m) return m;
+      if (boss.active && boss.alive && boss.x === player.x && boss.y === player.y) return boss;
+      return null;
+    }
+
+    function checkMonsters() {
+      const target = findMonster();
+      if (target) {
+        engage(target);
+      }
+    }
+
+    function engage(target) {
+      log(`Gặp ${target.name}!`, '#fde68a');
+      while (player.hp > 0 && target.hp > 0) {
+        const playerHit = Math.max(1, Math.floor(player.atk + Math.random() * PLAYER_DAMAGE_VARIANCE));
+        target.hp -= playerHit;
+        log(`Bạn đánh ${target.name} gây ${playerHit} sát thương.`);
+        if (target.hp <= 0) {
+          target.alive = false;
+          log(`${target.name} đã bị hạ!`, '#a5f3fc');
+          break;
+        }
+        const enemyHit = Math.max(1, Math.floor(target.atk + Math.random() * ENEMY_DAMAGE_VARIANCE));
+        player.hp -= enemyHit;
+        log(`${target.name} phản công gây ${enemyHit} sát thương!`, '#fca5a5');
+        if (player.hp <= 0) {
+          player.hp = 0;
+          log('Bạn đã gục ngã! Nhấn F5 để thử lại.', '#f87171');
+          render();
+          return;
+        }
+      }
+      if (target === boss && !boss.alive) {
+        log('Bạn đã đánh bại boss! Mở trang tuyển sinh VLUTE...', '#4ade80');
+        window.open('https://tuyensinh.vlute.edu.vn/', '_blank', 'noopener,noreferrer');
+      }
+      render();
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (player.hp <= 0) return;
+      if (e.key === 'ArrowUp') tryMove(0, -1);
+      if (e.key === 'ArrowDown') tryMove(0, 1);
+      if (e.key === 'ArrowLeft') tryMove(-1, 0);
+      if (e.key === 'ArrowRight') tryMove(1, 0);
+    });
+
+    log('Hành trình bắt đầu! Thu thập các chữ cái và cẩn thận với quái vật.');
+    render();
+  </script>
+</body>
+</html>
